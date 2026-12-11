@@ -288,6 +288,17 @@ def create_startup_shortcut():
         print(f"Failed to create startup shortcut: {e}")
 
 
+def open_video_capture(video_path):
+    cap = cv2.VideoCapture(
+        video_path,
+        cv2.CAP_MSMF,
+        [cv2.CAP_PROP_HW_ACCELERATION, cv2.VIDEO_ACCELERATION_ANY],
+    )
+    if not cap.isOpened():
+        cap = cv2.VideoCapture(video_path)
+    return cap
+
+
 def calculate_scale_params(w, h, vw, vh):
     video_aspect = vw / vh
     screen_aspect = w / h
@@ -359,8 +370,8 @@ def run_wallpaper():
     hwnd = create_desktop_child_window(class_atom, width, height, desktop_target)
     log_message(f"Created desktop child window HWND: {hwnd}")
 
-    # 5. Open Video (probing dimensions & FPS)
-    cap = cv2.VideoCapture(video_path)
+    # 5. Open Video (prefer Windows Media Foundation hardware decode)
+    cap = open_video_capture(video_path)
     if not cap.isOpened():
         log_message("ERROR: Failed to open video file.")
         win32gui.DestroyWindow(hwnd)
@@ -392,7 +403,7 @@ def run_wallpaper():
                     ret, frame = cap.read()
                     if not ret:
                         cap.release()
-                        cap = cv2.VideoCapture(video_path)
+                        cap = open_video_capture(video_path)
                         ret, frame = cap.read()
                         if not ret:
                             log_message("ERROR: Failed to read frame even after looping.")
@@ -436,6 +447,9 @@ def run_wallpaper():
 
     last_parent_check = time.time()
     next_frame_time = time.perf_counter()
+    fps_window_start = next_frame_time
+    fps_frames = 0
+    fps_logged = False
 
     log_message("Starting main video loop...")
     try:
@@ -519,14 +533,20 @@ def run_wallpaper():
                 finally:
                     win32gui.ReleaseDC(hwnd, hdc)
 
-            # 4. Precise frame pacing (1ms sleep + sub-ms alignment)
+            # 4. Precise 1ms-resolution frame pacing without busy-wait CPU spin
+            if not fps_logged:
+                fps_frames += 1
+                if fps_frames == 120:
+                    elapsed_fps = time.perf_counter() - fps_window_start
+                    if elapsed_fps > 0:
+                        log_message(f"Measured initial playback rate: {fps_frames / elapsed_fps:.2f} FPS")
+                    fps_logged = True
+
             next_frame_time += frame_interval
             now = time.perf_counter()
             remaining = next_frame_time - now
-            if remaining > 0.002:
-                time.sleep(remaining - 0.0015)
-            while time.perf_counter() < next_frame_time:
-                pass
+            if remaining > 0.001:
+                time.sleep(remaining - 0.0005)
             if time.perf_counter() - next_frame_time > 0.1:
                 next_frame_time = time.perf_counter()
     finally:
