@@ -364,3 +364,42 @@ pywintypes.error: (1400, 'SetParent', 'Invalid window handle.')
 2026-12-11 06:13:01 - Wallpaper script initialized with args: ['c:\\D Drive\\Sceensaver\\live_wallpaper.py', '/status']
 2026-12-11 06:13:01 - Measured initial playback rate: 34.14 FPS
 2026-12-11 06:13:58 - Wallpaper script initialized with args: ['c:\\D Drive\\Sceensaver\\live_wallpaper.py', '/status']
+2026-12-11 06:16:31 - Wallpaper script initialized with args: ['c:\\D Drive\\Sceensaver\\live_wallpaper.py', '/start']
+2026-12-11 06:16:32 - Created startup shortcut at: C:\Users\krish\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup\LiveWallpaper.lnk
+2026-12-11 06:16:32 - Starting live wallpaper run routine.
+2026-12-11 06:16:32 - Found active previous instance with PID 18868. Terminating it.
+2026-12-11 06:16:32 - Using video: c:\D Drive\Sceensaver\wallpaer_optimized.mp4 (rotate_180=False)
+2026-12-11 06:16:32 - Desktop target identified: ('progman_layered', 65890, 65894)
+2026-12-11 06:16:32 - Desktop resolution detected: 1920x1080
+2026-12-11 06:16:32 - Created desktop child window HWND: 918706
+2026-12-11 06:16:32 - Video dimensions: 1920x1080, FPS: 60.0
+2026-12-11 06:16:32 - Scaling parameters calculated: scale=1920x1080, offset=(0, 0)
+2026-12-11 06:16:32 - Starting main video loop...
+2026-12-11 06:16:35 - Measured initial playback rate: 55.60 FPS
+2026-12-11 06:16:36 - Wallpaper script initialized with args: ['c:\\D Drive\\Sceensaver\\live_wallpaper.py', '/status']
+2026-12-11 06:17:45 - Wallpaper script initialized with args: ['c:\\D Drive\\Sceensaver\\live_wallpaper.py', '/start']
+2026-12-11 06:17:45 - Created startup shortcut at: C:\Users\krish\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup\LiveWallpaper.lnk
+2026-12-11 06:17:45 - Starting live wallpaper run routine.
+2026-12-11 06:17:45 - Found active previous instance with PID 24812. Terminating it.
+2026-12-11 06:17:46 - Using video: c:\D Drive\Sceensaver\wallpaer_optimized.mp4 (rotate_180=False)
+2026-12-11 06:17:46 - Desktop target identified: ('progman_layered', 65890, 65894)
+2026-12-11 06:17:46 - Desktop resolution detected: 1920x1080
+2026-12-11 06:17:46 - Created desktop child window HWND: 984242
+2026-12-11 06:17:46 - Video dimensions: 1920x1080, FPS: 60.0
+2026-12-11 06:17:46 - Scaling parameters calculated: scale=1920x1080, offset=(0, 0)
+2026-12-11 06:17:46 - Starting main video loop...
+2026-12-11 06:17:48 - Measured initial playback rate: 52.12 FPS
+2026-12-11 06:17:50 - Wallpaper script initialized with args: ['c:\\D Drive\\Sceensaver\\live_wallpaper.py', '/status']
+2026-12-11 06:18:16 - Wallpaper script initialized with args: ['c:\\D Drive\\Sceensaver\\live_wallpaper.py', '/start']
+2026-12-11 06:18:16 - Created startup shortcut at: C:\Users\krish\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup\LiveWallpaper.lnk
+2026-12-11 06:18:16 - Starting live wallpaper run routine.
+2026-12-11 06:18:16 - Found active previous instance with PID 23340. Terminating it.
+2026-12-11 06:18:17 - Using video: c:\D Drive\Sceensaver\wallpaer_optimized.mp4 (rotate_180=False)
+2026-12-11 06:18:17 - Desktop target identified: ('progman_layered', 65890, 65894)
+2026-12-11 06:18:17 - Desktop resolution detected: 1920x1080
+2026-12-11 06:18:17 - Created desktop child window HWND: 1049778
+2026-12-11 06:18:17 - Video dimensions: 1920x1080, FPS: 60.0
+2026-12-11 06:18:17 - Scaling parameters calculated: scale=1920x1080, offset=(0, 0)
+2026-12-11 06:18:17 - Starting main video loop...
+2026-12-11 06:18:19 - Measured initial playback rate: 58.49 FPS
+2026-12-11 06:18:20 - Wallpaper script initialized with args: ['c:\\D Drive\\Sceensaver\\live_wallpaper.py', '/status']
