@@ -289,11 +289,8 @@ def create_startup_shortcut():
 
 
 def open_video_capture(video_path):
-    cap = cv2.VideoCapture(
-        video_path,
-        cv2.CAP_MSMF,
-        [cv2.CAP_PROP_HW_ACCELERATION, cv2.VIDEO_ACCELERATION_ANY],
-    )
+    # FFMPEG decodes mp4v/1080p at ~125+ FPS; MSMF is slower on mp4v
+    cap = cv2.VideoCapture(video_path, cv2.CAP_FFMPEG)
     if not cap.isOpened():
         cap = cv2.VideoCapture(video_path)
     return cap
@@ -391,7 +388,7 @@ def run_wallpaper():
     target_size_lock = threading.Lock()
     target_size = [new_w, new_h]
     stop_event = threading.Event()
-    frame_queue = queue.Queue(maxsize=4)
+    frame_queue = queue.Queue(maxsize=8)
 
     def decode_worker():
         nonlocal cap
@@ -430,6 +427,11 @@ def run_wallpaper():
     decoder_thread = threading.Thread(target=decode_worker, daemon=True)
     decoder_thread.start()
 
+    # Pre-buffer a few frames so initial playback doesn't stall waiting on the decoder
+    prebuf_deadline = time.perf_counter() + 0.5
+    while frame_queue.qsize() < 4 and time.perf_counter() < prebuf_deadline and decoder_thread.is_alive():
+        time.sleep(0.005)
+
     bmi = BITMAPINFOHEADER()
     bmi.biSize = ctypes.sizeof(BITMAPINFOHEADER)
     bmi.biWidth = new_w
@@ -446,8 +448,8 @@ def run_wallpaper():
         pass
 
     last_parent_check = time.time()
-    next_frame_time = time.perf_counter()
-    fps_window_start = next_frame_time
+    next_frame_time = None
+    fps_window_start = None
     fps_frames = 0
     fps_logged = False
 
@@ -534,20 +536,23 @@ def run_wallpaper():
                     win32gui.ReleaseDC(hwnd, hdc)
 
             # 4. Precise 1ms-resolution frame pacing without busy-wait CPU spin
-            if not fps_logged:
+            now = time.perf_counter()
+            if next_frame_time is None:
+                next_frame_time = now
+                fps_window_start = now
+            else:
                 fps_frames += 1
-                if fps_frames == 120:
-                    elapsed_fps = time.perf_counter() - fps_window_start
+                if not fps_logged and fps_frames == 120:
+                    elapsed_fps = now - fps_window_start
                     if elapsed_fps > 0:
                         log_message(f"Measured initial playback rate: {fps_frames / elapsed_fps:.2f} FPS")
                     fps_logged = True
 
             next_frame_time += frame_interval
-            now = time.perf_counter()
-            remaining = next_frame_time - now
+            remaining = next_frame_time - time.perf_counter()
             if remaining > 0.001:
                 time.sleep(remaining - 0.0005)
-            if time.perf_counter() - next_frame_time > 0.1:
+            elif remaining < -0.1:
                 next_frame_time = time.perf_counter()
     finally:
         stop_event.set()
