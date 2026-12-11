@@ -8,9 +8,14 @@ import win32con
 import time
 import traceback
 
+def _get_app_dir():
+    if getattr(sys, 'frozen', False):
+        return os.path.dirname(os.path.abspath(sys.executable))
+    return os.path.dirname(os.path.abspath(sys.argv[0]))
+
 def log_message(message):
     try:
-        log_path = r"c:\Users\krishna\Downloads\Sceensaver\screensaver_log.txt"
+        log_path = os.path.join(_get_app_dir(), "screensaver_log.txt")
         with open(log_path, "a") as f:
             f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} - {message}\n")
     except Exception:
@@ -36,6 +41,8 @@ def get_video_path():
     
     if "cmatrix" in exe_name:
         video_names = ["cmatrix_optimized.mp4", "cmatrix.mp4"]
+    elif "harrypotter1" in exe_name or "potter1" in exe_name:
+        video_names = ["Harrypotter1.mp4"]
     elif "harry" in exe_name or "potter" in exe_name:
         video_names = ["HarryPotterScreenSaver.mp4", "HarryPotter.mp4"]
     elif "luffy" in exe_name or "piece" in exe_name:
@@ -43,6 +50,7 @@ def get_video_path():
     else:
         # Default fallback list
         video_names = [
+            "Harrypotter1.mp4",
             "cmatrix_optimized.mp4",
             "cmatrix.mp4",
             "HarryPotterScreenSaver.mp4",
@@ -59,18 +67,18 @@ def get_video_path():
                 return video_path
             
     # 2. Check next to script/exe
-    script_dir = os.path.dirname(os.path.abspath(sys.argv[0]))
+    script_dir = _get_app_dir()
     for video_name in video_names:
         video_path = os.path.join(script_dir, video_name)
         if os.path.exists(video_path):
             return video_path
         
-    # 3. Fallback to user's exact folder
-    fallback_dir = r"c:\Users\krishna\Downloads\Sceensaver"
-    for video_name in video_names:
-        fallback_path = os.path.join(fallback_dir, video_name)
-        if os.path.exists(fallback_path):
-            return fallback_path
+    # 3. Fallback to workspace / legacy folders
+    for fallback_dir in (r"c:\D Drive\Sceensaver", r"c:\Users\krishna\Downloads\Sceensaver"):
+        for video_name in video_names:
+            fallback_path = os.path.join(fallback_dir, video_name)
+            if os.path.exists(fallback_path):
+                return fallback_path
         
     return None
 

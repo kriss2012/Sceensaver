@@ -274,3 +274,33 @@ pywintypes.error: (1400, 'SetParent', 'Invalid window handle.')
 2026-06-19 23:12:41 - Video dimensions: 1920x1080, FPS: 30.0
 2026-06-19 23:12:41 - Scaling parameters calculated: scale=1920x1080, offset=(0, 0)
 2026-06-19 23:12:41 - Starting main video loop...
+2026-12-11 05:48:09 - Wallpaper script initialized with args: ['c:\\D Drive\\Sceensaver\\live_wallpaper.py', '/start']
+2026-12-11 05:48:09 - Wallpaper script initialized with args: ['c:\\D Drive\\Sceensaver\\live_wallpaper.py', '/status']
+2026-12-11 05:48:09 - Created startup shortcut at: C:\Users\krish\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup\LiveWallpaper.lnk
+2026-12-11 05:48:09 - Starting live wallpaper run routine.
+2026-12-11 05:48:09 - Target WorkerW handle identified: 1246580
+2026-12-11 05:48:36 - Wallpaper script initialized with args: ['c:\\D Drive\\Sceensaver\\live_wallpaper.py', '/start']
+2026-12-11 05:48:36 - Created startup shortcut at: C:\Users\krish\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup\LiveWallpaper.lnk
+2026-12-11 05:48:36 - Starting live wallpaper run routine.
+2026-12-11 05:48:36 - Target WorkerW handle identified: 1246580
+2026-12-11 05:48:36 - Allowed screensaver in Pygame.
+2026-12-11 05:48:36 - Reset thread execution state to ES_CONTINUOUS.
+2026-12-11 05:48:36 - Desktop resolution detected: 1920x1080
+2026-12-11 05:48:36 - Video dimensions: 3840x2160, FPS: 60.0
+2026-12-11 05:48:36 - Scaling parameters calculated: scale=1920x1080, offset=(0, 0)
+2026-12-11 05:48:36 - Starting main video loop...
+2026-12-11 05:48:53 - Wallpaper script initialized with args: ['c:\\D Drive\\Sceensaver\\live_wallpaper.py', '/status']
+2026-12-11 05:49:12 - Wallpaper script initialized with args: ['c:\\D Drive\\Sceensaver\\live_wallpaper.py', '/start']
+2026-12-11 05:49:12 - Created startup shortcut at: C:\Users\krish\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup\LiveWallpaper.lnk
+2026-12-11 05:49:12 - Starting live wallpaper run routine.
+2026-12-11 05:49:12 - Found active previous instance with PID 29288. Terminating it.
+2026-12-11 05:49:13 - Target WorkerW handle identified: 1246580
+2026-12-11 05:49:13 - Allowed screensaver in Pygame.
+2026-12-11 05:49:13 - Reset thread execution state to ES_CONTINUOUS.
+2026-12-11 05:49:13 - Desktop resolution detected: 1920x1080
+2026-12-11 05:49:13 - Video dimensions: 3840x2160, FPS: 60.0
+2026-12-11 05:49:13 - Scaling parameters calculated: scale=1920x1080, offset=(0, 0)
+2026-12-11 05:49:13 - Starting main video loop...
+2026-12-11 05:49:25 - Wallpaper script initialized with args: ['c:\\D Drive\\Sceensaver\\live_wallpaper.py', '/status']
+2026-12-11 05:51:47 - Wallpaper script initialized with args: ['c:\\D Drive\\Sceensaver\\live_wallpaper.py', '/status']
+2026-12-11 05:52:50 - Wallpaper script initialized with args: ['c:\\D Drive\\Sceensaver\\live_wallpaper.py', '/start']

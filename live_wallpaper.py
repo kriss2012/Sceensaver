@@ -11,11 +11,12 @@ import time
 import traceback
 
 # Config
-LOG_PATH = r"c:\Users\krishna\Downloads\Sceensaver\wallpaper_log.txt"
-PID_PATH = r"c:\Users\krishna\Downloads\Sceensaver\wallpaper.pid"
-VIDEO_NAME = "HarryPotterScreenSaver.mp4"
-FALLBACK_VIDEO_NAME = "One-Piece-Live-Wallpaer.mp4"
-SCRIPT_DIR = r"c:\Users\krishna\Downloads\Sceensaver"
+SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+LOG_PATH = os.path.join(SCRIPT_DIR, "wallpaper_log.txt")
+PID_PATH = os.path.join(SCRIPT_DIR, "wallpaper.pid")
+VIDEO_NAME = "wallpaer.mp4"
+FALLBACK_VIDEO_NAME = "HarryPotterScreenSaver.mp4"
+ROTATE_180 = True
 
 def log_message(message):
     try:
@@ -82,18 +83,19 @@ def stop_wallpaper():
     else:
         print("No active PID file found. Live wallpaper is likely stopped.")
 
-def get_workerw_target():
+def find_desktop_target():
     progman = win32gui.FindWindow("Progman", None)
     if not progman:
         log_message("Progman window not found.")
         return None
-        
-    # Send message 0x052C to Progman to spawn WorkerW
+
+    # Send message 0x052C to Progman to ensure desktop worker state is initialized
+    win32gui.SendMessageTimeout(progman, 0x052C, 0xD, 0x1, win32con.SMTO_NORMAL, 1000)
     win32gui.SendMessageTimeout(progman, 0x052C, 0, 0, win32con.SMTO_NORMAL, 1000)
-    
+
     hwnd_icons = None
     workerw_windows = []
-    
+
     def enum_cb(hwnd, extra):
         nonlocal hwnd_icons
         class_name = win32gui.GetClassName(hwnd)
@@ -103,28 +105,62 @@ def get_workerw_target():
             if shell:
                 hwnd_icons = hwnd
         return True
-        
+
     win32gui.EnumWindows(enum_cb, None)
-    
+
     if hwnd_icons:
-        # The correct WorkerW is the sibling window directly after hwnd_icons in top-to-bottom order
+        # Classic Windows 10 / early Windows 11: WorkerW sibling directly after hwnd_icons
         try:
             idx = workerw_windows.index(hwnd_icons)
             if idx + 1 < len(workerw_windows):
-                return workerw_windows[idx + 1]
+                return ("workerw", workerw_windows[idx + 1], None)
         except ValueError:
             pass
-            
+
         sibling = win32gui.FindWindowEx(0, hwnd_icons, "WorkerW", None)
         if sibling:
-            return sibling
-            
-    # Fallback to any WorkerW that is not the icon container
+            return ("workerw", sibling, None)
+
+    # Windows 11 24H2+ (raised desktop): SHELLDLL_DefView and WorkerW live inside Progman.
+    # Reparent as a WS_EX_LAYERED child of Progman positioned directly behind SHELLDLL_DefView.
+    shelldll = win32gui.FindWindowEx(progman, 0, "SHELLDLL_DefView", None)
+    if shelldll:
+        return ("progman_layered", progman, shelldll)
+
     for w in workerw_windows:
         if w != hwnd_icons:
-            return w
-            
+            return ("workerw", w, None)
+
     return None
+
+def attach_window_to_desktop(pygame_hwnd, width, height, target):
+    mode, parent_hwnd, after_hwnd = target
+
+    style = win32gui.GetWindowLong(pygame_hwnd, win32con.GWL_STYLE)
+    style = style | win32con.WS_CHILD
+    style = style & ~win32con.WS_POPUP & ~win32con.WS_CAPTION & ~win32con.WS_THICKFRAME
+    win32gui.SetWindowLong(pygame_hwnd, win32con.GWL_STYLE, style)
+
+    if mode == "progman_layered":
+        exstyle = win32gui.GetWindowLong(pygame_hwnd, win32con.GWL_EXSTYLE)
+        exstyle = exstyle | win32con.WS_EX_LAYERED | win32con.WS_EX_TOOLWINDOW | win32con.WS_EX_NOACTIVATE
+        win32gui.SetWindowLong(pygame_hwnd, win32con.GWL_EXSTYLE, exstyle)
+        win32gui.SetLayeredWindowAttributes(pygame_hwnd, 0, 255, win32con.LWA_ALPHA)
+        win32gui.SetParent(pygame_hwnd, parent_hwnd)
+        win32gui.SetWindowPos(
+            pygame_hwnd,
+            after_hwnd,
+            0, 0, width, height,
+            win32con.SWP_NOACTIVATE | win32con.SWP_SHOWWINDOW,
+        )
+    else:
+        win32gui.SetParent(pygame_hwnd, parent_hwnd)
+        win32gui.SetWindowPos(
+            pygame_hwnd,
+            win32con.HWND_TOP,
+            0, 0, width, height,
+            win32con.SWP_NOACTIVATE | win32con.SWP_SHOWWINDOW,
+        )
 
 def create_startup_shortcut():
     try:
@@ -132,26 +168,29 @@ def create_startup_shortcut():
             os.environ['APPDATA'],
             r'Microsoft\Windows\Start Menu\Programs\Startup'
         )
-        # Remove old Luffy shortcut if it exists
-        old_shortcut_path = os.path.join(startup_dir, "LuffyLiveWallpaper.lnk")
-        if os.path.exists(old_shortcut_path):
-            try:
-                os.remove(old_shortcut_path)
-                log_message(f"Removed old startup shortcut: {old_shortcut_path}")
-            except Exception:
-                pass
+        # Remove old wallpaper shortcuts if they exist
+        for old_name in ("LuffyLiveWallpaper.lnk", "HarryPotterLiveWallpaper.lnk"):
+            old_shortcut_path = os.path.join(startup_dir, old_name)
+            if os.path.exists(old_shortcut_path):
+                try:
+                    os.remove(old_shortcut_path)
+                    log_message(f"Removed old startup shortcut: {old_shortcut_path}")
+                except Exception:
+                    pass
 
-        shortcut_path = os.path.join(startup_dir, "HarryPotterLiveWallpaper.lnk")
-        
+        shortcut_path = os.path.join(startup_dir, "LiveWallpaper.lnk")
+
         script_path = os.path.join(SCRIPT_DIR, "live_wallpaper.py")
-        pythonw_path = sys.executable.replace("python.exe", "pythonw.exe")
-        
+        pythonw_path = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
+        if not os.path.exists(pythonw_path):
+            pythonw_path = sys.executable
+
         shell = win32com.client.Dispatch("WScript.Shell")
         shortcut = shell.CreateShortCut(shortcut_path)
         shortcut.TargetPath = pythonw_path
-        shortcut.Arguments = f'"{script_path}"'
+        shortcut.Arguments = f'"{script_path}" /start'
         shortcut.WorkingDirectory = SCRIPT_DIR
-        shortcut.Description = "Harry Potter Live Wallpaper Autostart"
+        shortcut.Description = "Live Wallpaper Autostart"
         shortcut.IconLocation = pythonw_path
         shortcut.save()
         log_message(f"Created startup shortcut at: {shortcut_path}")
@@ -193,13 +232,13 @@ def run_wallpaper():
         print(f"Error: Video file '{VIDEO_NAME}' not found in '{SCRIPT_DIR}'")
         return
 
-    # 4. Get target WorkerW window
-    workerw_target = get_workerw_target()
-    if not workerw_target:
-        log_message("ERROR: Could not find target WorkerW window.")
-        print("Error: Could not find target Windows WorkerW window.")
+    # 4. Identify desktop target hierarchy
+    desktop_target = find_desktop_target()
+    if not desktop_target:
+        log_message("ERROR: Could not find desktop target window.")
+        print("Error: Could not find Windows desktop target window.")
         return
-    log_message(f"Target WorkerW handle identified: {workerw_target}")
+    log_message(f"Desktop target identified: {desktop_target}")
 
     # 5. Initialize pygame
     pygame.init()
@@ -227,13 +266,8 @@ def run_wallpaper():
     screen = pygame.display.set_mode((width, height), pygame.NOFRAME)
     pygame_hwnd = pygame.display.get_wm_info()['window']
     
-    # Reparent Pygame window to WorkerW
-    style = win32gui.GetWindowLong(pygame_hwnd, win32con.GWL_STYLE)
-    style = style | win32con.WS_CHILD
-    style = style & ~win32con.WS_POPUP & ~win32con.WS_CAPTION & ~win32con.WS_THICKFRAME
-    win32gui.SetWindowLong(pygame_hwnd, win32con.GWL_STYLE, style)
-    win32gui.SetParent(pygame_hwnd, workerw_target)
-    win32gui.SetWindowPos(pygame_hwnd, win32con.HWND_TOP, 0, 0, width, height, win32con.SWP_SHOWWINDOW)
+    # Attach Pygame window behind desktop icons
+    attach_window_to_desktop(pygame_hwnd, width, height, desktop_target)
     
     # 6. Open Video
     cap = cv2.VideoCapture(video_path)
@@ -306,19 +340,26 @@ def run_wallpaper():
                 log_message(f"Resolution change detected: {width}x{height}. Re-initializing window.")
                 screen = pygame.display.set_mode((width, height), pygame.NOFRAME)
                 new_w, new_h, x_offset, y_offset = calculate_scale_params(width, height, video_w, video_h)
-                win32gui.SetWindowPos(pygame_hwnd, win32con.HWND_TOP, 0, 0, width, height, win32con.SWP_SHOWWINDOW)
+                attach_window_to_desktop(pygame_hwnd, width, height, desktop_target)
             
-            # Check WorkerW validity & Parent integrity
-            if not win32gui.IsWindow(workerw_target):
-                log_message("Target WorkerW was destroyed. Attempting to locate new target...")
-                workerw_target = get_workerw_target()
-                if workerw_target:
-                    win32gui.SetParent(pygame_hwnd, workerw_target)
-                    win32gui.SetWindowPos(pygame_hwnd, win32con.HWND_TOP, 0, 0, width, height, win32con.SWP_SHOWWINDOW)
-            elif win32gui.GetParent(pygame_hwnd) != workerw_target:
-                log_message("Parent window mismatch detected. Re-parenting to WorkerW.")
-                win32gui.SetParent(pygame_hwnd, workerw_target)
-                win32gui.SetWindowPos(pygame_hwnd, win32con.HWND_TOP, 0, 0, width, height, win32con.SWP_SHOWWINDOW)
+            # Check desktop target validity, parent integrity, and Z-order behind icons
+            mode, parent_hwnd, after_hwnd = desktop_target
+            if not win32gui.IsWindow(parent_hwnd) or (after_hwnd and not win32gui.IsWindow(after_hwnd)):
+                log_message("Desktop target was destroyed. Attempting to locate new target...")
+                new_target = find_desktop_target()
+                if new_target:
+                    desktop_target = new_target
+                    attach_window_to_desktop(pygame_hwnd, width, height, desktop_target)
+            elif win32gui.GetParent(pygame_hwnd) != parent_hwnd:
+                log_message("Parent window mismatch detected. Re-attaching to desktop.")
+                attach_window_to_desktop(pygame_hwnd, width, height, desktop_target)
+            elif mode == "progman_layered" and win32gui.GetWindow(after_hwnd, win32con.GW_HWNDNEXT) != pygame_hwnd:
+                win32gui.SetWindowPos(
+                    pygame_hwnd,
+                    after_hwnd,
+                    0, 0, width, height,
+                    win32con.SWP_NOACTIVATE | win32con.SWP_SHOWWINDOW,
+                )
 
         # 2. Read Frame
         ret, frame = cap.read()
@@ -333,11 +374,11 @@ def run_wallpaper():
 
         # 3. Process & Draw
         frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-        if (new_w, new_h) == (video_w, video_h):
-            frame_surface = pygame.image.frombuffer(frame.tobytes(), (video_w, video_h), 'RGB')
-        else:
+        if (new_w, new_h) != (video_w, video_h):
             frame = cv2.resize(frame, (new_w, new_h))
-            frame_surface = pygame.image.frombuffer(frame.tobytes(), (new_w, new_h), 'RGB')
+        if ROTATE_180:
+            frame = cv2.rotate(frame, cv2.ROTATE_180)
+        frame_surface = pygame.image.frombuffer(frame.tobytes(), (new_w, new_h), 'RGB')
         
         screen.fill((0, 0, 0))
         screen.blit(frame_surface, (x_offset, y_offset))
@@ -368,11 +409,11 @@ def main():
                 with open(PID_PATH, 'r') as f:
                     pid = int(f.read().strip())
                 if is_pid_running(pid):
-                    print(f"Luffy Live Wallpaper is RUNNING (PID {pid}).")
+                    print(f"Live Wallpaper is RUNNING (PID {pid}).")
                 else:
-                    print("Luffy Live Wallpaper is NOT running (orphaned PID file).")
+                    print("Live Wallpaper is NOT running (orphaned PID file).")
             else:
-                print("Luffy Live Wallpaper is NOT running.")
+                print("Live Wallpaper is NOT running.")
         elif action == '/shortcut':
             create_startup_shortcut()
         elif action == '/start' or action == '/run':

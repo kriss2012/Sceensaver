@@ -2519,3 +2519,81 @@ Traceback (most recent call last):
   File "screensaver.py", line 136, in run_screensaver
 pywintypes.error: (1400, 'SetParent', 'Invalid window handle.')
 
+2026-12-11 05:34:38 - Screensaver process started. Arguments: ['c:\\D Drive\\Sceensaver\\Harrypotter1Screensaver.scr', '/s']
+2026-12-11 05:34:38 - Parsed mode: run, parent_hwnd: None
+2026-12-11 05:34:38 - get_video_path: exe_name is 'harrypotter1screensaver.scr'
+2026-12-11 05:34:38 - Resolved video path: C:\Users\krish\AppData\Local\Temp\_MEI0000555c2\Harrypotter1.mp4
+2026-12-11 05:34:38 - run_screensaver started. video_path=C:\Users\krish\AppData\Local\Temp\_MEI0000555c2\Harrypotter1.mp4, mode=run, parent_hwnd=None
+2026-12-11 05:34:39 - Pygame initialized.
+2026-12-11 05:34:39 - Allowed screensaver in screensaver Pygame.
+2026-12-11 05:34:39 - Reset screensaver thread execution state to ES_CONTINUOUS.
+2026-12-11 05:34:39 - Target display size from pygame info: width=1920, height=1080
+2026-12-11 05:34:39 - Entering full screen display mode initialization...
+2026-12-11 05:34:39 - Initialized FULLSCREEN with DOUBLEBUF.
+2026-12-11 05:34:39 - Loading video: C:\Users\krish\AppData\Local\Temp\_MEI0000555c2\Harrypotter1.mp4
+2026-12-11 05:34:39 - Video file opened successfully. Dimensions: 3840x2160, FPS: 30.0
+2026-12-11 05:34:39 - Scaled frame size: 1920x1080, Offset: (0, 0)
+2026-12-11 05:34:39 - Initial mouse position recorded: (0, 0)
+2026-12-11 05:34:39 - Entering main screensaver playback loop...
+2026-12-11 05:36:54 - Screensaver process started. Arguments: ['C:\\D Drive\\Sceensaver\\Harrypotter1Screensaver.scr', '/p', '133086']
+2026-12-11 05:36:54 - Parsed mode: preview, parent_hwnd: 133086
+2026-12-11 05:36:54 - get_video_path: exe_name is 'harrypotter1screensaver.scr'
+2026-12-11 05:36:54 - Resolved video path: C:\Users\krish\AppData\Local\Temp\_MEI000077442\Harrypotter1.mp4
+2026-12-11 05:36:54 - run_screensaver started. video_path=C:\Users\krish\AppData\Local\Temp\_MEI000077442\Harrypotter1.mp4, mode=preview, parent_hwnd=133086
+2026-12-11 05:36:54 - Pygame initialized.
+2026-12-11 05:36:54 - Allowed screensaver in screensaver Pygame.
+2026-12-11 05:36:54 - Reset screensaver thread execution state to ES_CONTINUOUS.
+2026-12-11 05:36:54 - Preview window client rect: (0, 0, 190, 140) -> width=190, height=140
+2026-12-11 05:36:54 - Created preview Pygame window HWND: 198854
+2026-12-11 05:36:54 - Reparented Pygame window 198854 to parent HWND 133086
+2026-12-11 05:36:54 - Positioned and showed preview window.
+2026-12-11 05:36:54 - Loading video: C:\Users\krish\AppData\Local\Temp\_MEI000077442\Harrypotter1.mp4
+2026-12-11 05:36:54 - Video file opened successfully. Dimensions: 3840x2160, FPS: 30.0
+2026-12-11 05:36:54 - Scaled frame size: 190x106, Offset: (0, 17)
+2026-12-11 05:36:54 - Initial mouse position recorded: (0, 0)
+2026-12-11 05:36:54 - Entering main screensaver playback loop...
+2026-12-11 05:37:04 - QUIT event received. Exiting loop.
+2026-12-11 05:37:04 - Exiting run_screensaver. Rendered 297 frames total.
+2026-12-11 05:37:04 - Screensaver executed and finished successfully.
+2026-12-11 05:37:07 - Screensaver process started. Arguments: ['C:\\D Drive\\Sceensaver\\Harrypotter1Screensaver.scr', '/s']
+2026-12-11 05:37:07 - Parsed mode: run, parent_hwnd: None
+2026-12-11 05:37:07 - get_video_path: exe_name is 'harrypotter1screensaver.scr'
+2026-12-11 05:37:07 - Resolved video path: C:\Users\krish\AppData\Local\Temp\_MEI000077882\Harrypotter1.mp4
+2026-12-11 05:37:07 - run_screensaver started. video_path=C:\Users\krish\AppData\Local\Temp\_MEI000077882\Harrypotter1.mp4, mode=run, parent_hwnd=None
+2026-12-11 05:37:07 - Pygame initialized.
+2026-12-11 05:37:07 - Allowed screensaver in screensaver Pygame.
+2026-12-11 05:37:07 - Reset screensaver thread execution state to ES_CONTINUOUS.
+2026-12-11 05:37:07 - Target display size from pygame info: width=1920, height=1080
+2026-12-11 05:37:07 - Entering full screen display mode initialization...
+2026-12-11 05:37:07 - Initialized FULLSCREEN with DOUBLEBUF.
+2026-12-11 05:37:07 - Loading video: C:\Users\krish\AppData\Local\Temp\_MEI000077882\Harrypotter1.mp4
+2026-12-11 05:37:07 - Video file opened successfully. Dimensions: 3840x2160, FPS: 30.0
+2026-12-11 05:37:07 - Scaled frame size: 1920x1080, Offset: (0, 0)
+2026-12-11 05:37:07 - Initial mouse position recorded: (538, 465)
+2026-12-11 05:37:07 - Entering main screensaver playback loop...
+2026-12-11 05:37:18 - Screensaver running. Frames rendered: 300
+2026-12-11 05:37:28 - Screensaver running. Frames rendered: 600
+2026-12-11 05:37:36 - End of video file reached. Re-opening capture stream to loop...
+2026-12-11 05:37:38 - Mouse motion threshold exceeded (dx=22, dy=3, pos=(560, 468), initial=(538, 465), elapsed=30.29s). Exiting screensaver.
+2026-12-11 05:37:38 - Exiting run_screensaver. Rendered 863 frames total.
+2026-12-11 05:37:38 - Screensaver executed and finished successfully.
+2026-12-11 05:37:42 - Screensaver process started. Arguments: ['C:\\D Drive\\Sceensaver\\Harrypotter1Screensaver.scr', '/p', '133086']
+2026-12-11 05:37:42 - Parsed mode: preview, parent_hwnd: 133086
+2026-12-11 05:37:42 - get_video_path: exe_name is 'harrypotter1screensaver.scr'
+2026-12-11 05:37:42 - Resolved video path: C:\Users\krish\AppData\Local\Temp\_MEI00006a902\Harrypotter1.mp4
+2026-12-11 05:37:42 - run_screensaver started. video_path=C:\Users\krish\AppData\Local\Temp\_MEI00006a902\Harrypotter1.mp4, mode=preview, parent_hwnd=133086
+2026-12-11 05:37:42 - Pygame initialized.
+2026-12-11 05:37:42 - Allowed screensaver in screensaver Pygame.
+2026-12-11 05:37:42 - Reset screensaver thread execution state to ES_CONTINUOUS.
+2026-12-11 05:37:42 - Preview window client rect: (0, 0, 190, 140) -> width=190, height=140
+2026-12-11 05:37:42 - Created preview Pygame window HWND: 329926
+2026-12-11 05:37:42 - Reparented Pygame window 329926 to parent HWND 133086
+2026-12-11 05:37:42 - Positioned and showed preview window.
+2026-12-11 05:37:42 - Loading video: C:\Users\krish\AppData\Local\Temp\_MEI00006a902\Harrypotter1.mp4
+2026-12-11 05:37:42 - Video file opened successfully. Dimensions: 3840x2160, FPS: 30.0
+2026-12-11 05:37:42 - Scaled frame size: 190x106, Offset: (0, 17)
+2026-12-11 05:37:42 - Initial mouse position recorded: (0, 0)
+2026-12-11 05:37:42 - Entering main screensaver playback loop...
+2026-12-11 05:37:44 - QUIT event received. Exiting loop.
+2026-12-11 05:37:44 - Exiting run_screensaver. Rendered 56 frames total.
+2026-12-11 05:37:44 - Screensaver executed and finished successfully.
