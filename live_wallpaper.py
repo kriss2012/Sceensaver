@@ -2,6 +2,8 @@ import sys
 import os
 import ctypes
 from ctypes import wintypes
+import threading
+import queue
 import cv2
 import numpy as np
 import win32gui
@@ -15,9 +17,9 @@ import traceback
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 LOG_PATH = os.path.join(SCRIPT_DIR, "wallpaper_log.txt")
 PID_PATH = os.path.join(SCRIPT_DIR, "wallpaper.pid")
+OPTIMIZED_VIDEO_NAME = "wallpaer_optimized.mp4"
 VIDEO_NAME = "wallpaer.mp4"
 FALLBACK_VIDEO_NAME = "HarryPotterScreenSaver.mp4"
-ROTATE_180 = True
 WND_CLASS_NAME = "AntigravityLiveWallpaperWnd"
 
 
@@ -73,14 +75,20 @@ _SetDIBitsToDevice.argtypes = [
 _SetDIBitsToDevice.restype = ctypes.c_int
 
 
-def get_video_path():
-    for name in [VIDEO_NAME, FALLBACK_VIDEO_NAME]:
+def get_video_spec():
+    # Prefer pre-scaled & pre-rotated 1080p video for zero per-frame resize/rotate overhead
+    candidates = [
+        (OPTIMIZED_VIDEO_NAME, False),
+        (VIDEO_NAME, True),
+        (FALLBACK_VIDEO_NAME, False),
+    ]
+    for name, rotate_180 in candidates:
         video_path = os.path.join(SCRIPT_DIR, name)
         if os.path.exists(video_path):
-            return video_path
+            return video_path, rotate_180
         if os.path.exists(name):
-            return os.path.abspath(name)
-    return None
+            return os.path.abspath(name), rotate_180
+    return None, False
 
 
 def is_pid_running(pid):
@@ -133,7 +141,6 @@ def find_desktop_target():
         log_message("Progman window not found.")
         return None
 
-    # Initialize desktop worker hierarchy
     win32gui.SendMessageTimeout(progman, 0x052C, 0xD, 0x1, win32con.SMTO_NORMAL, 1000)
     win32gui.SendMessageTimeout(progman, 0x052C, 0, 0, win32con.SMTO_NORMAL, 1000)
 
@@ -151,7 +158,6 @@ def find_desktop_target():
     win32gui.EnumWindows(enum_cb, None)
 
     if hwnd_icons:
-        # Classic Windows 10 / early Windows 11: WorkerW sibling directly behind hwnd_icons
         try:
             idx = workerw_windows.index(hwnd_icons)
             if idx + 1 < len(workerw_windows):
@@ -325,11 +331,12 @@ def run_wallpaper():
         log_message(f"Failed to save current PID: {e}")
 
     # 3. Find video path
-    video_path = get_video_path()
+    video_path, rotate_180 = get_video_spec()
     if not video_path:
         log_message(f"ERROR: Video file '{VIDEO_NAME}' not found.")
         print(f"Error: Video file '{VIDEO_NAME}' not found in '{SCRIPT_DIR}'")
         return
+    log_message(f"Using video: {video_path} (rotate_180={rotate_180})")
 
     # 4. Identify desktop target hierarchy
     desktop_target = find_desktop_target()
@@ -339,7 +346,6 @@ def run_wallpaper():
         return
     log_message(f"Desktop target identified: {desktop_target}")
 
-    # Ensure thread execution state does not keep display awake
     try:
         ctypes.windll.kernel32.SetThreadExecutionState(0x80000000)  # ES_CONTINUOUS
     except Exception:
@@ -353,7 +359,7 @@ def run_wallpaper():
     hwnd = create_desktop_child_window(class_atom, width, height, desktop_target)
     log_message(f"Created desktop child window HWND: {hwnd}")
 
-    # 5. Open Video
+    # 5. Open Video (probing dimensions & FPS)
     cap = cv2.VideoCapture(video_path)
     if not cap.isOpened():
         log_message("ERROR: Failed to open video file.")
@@ -364,12 +370,54 @@ def run_wallpaper():
     video_h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
     fps = cap.get(cv2.CAP_PROP_FPS)
     if fps <= 0:
-        fps = 30.0
+        fps = 60.0
     frame_interval = 1.0 / fps
     log_message(f"Video dimensions: {video_w}x{video_h}, FPS: {fps}")
 
     new_w, new_h, x_offset, y_offset = calculate_scale_params(width, height, video_w, video_h)
     log_message(f"Scaling parameters calculated: scale={new_w}x{new_h}, offset=({x_offset}, {y_offset})")
+
+    target_size_lock = threading.Lock()
+    target_size = [new_w, new_h]
+    stop_event = threading.Event()
+    frame_queue = queue.Queue(maxsize=4)
+
+    def decode_worker():
+        nonlocal cap
+        try:
+            while not stop_event.is_set():
+                ret, frame = cap.read()
+                if not ret:
+                    cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
+                    ret, frame = cap.read()
+                    if not ret:
+                        cap.release()
+                        cap = cv2.VideoCapture(video_path)
+                        ret, frame = cap.read()
+                        if not ret:
+                            log_message("ERROR: Failed to read frame even after looping.")
+                            break
+
+                with target_size_lock:
+                    tw, th = target_size[0], target_size[1]
+
+                if (tw, th) != (video_w, video_h):
+                    frame = cv2.resize(frame, (tw, th), interpolation=cv2.INTER_LINEAR)
+                if rotate_180:
+                    frame = cv2.rotate(frame, cv2.ROTATE_180)
+                bgra = np.ascontiguousarray(cv2.cvtColor(frame, cv2.COLOR_BGR2BGRA))
+
+                while not stop_event.is_set():
+                    try:
+                        frame_queue.put((tw, th, bgra), timeout=0.05)
+                        break
+                    except queue.Full:
+                        continue
+        finally:
+            cap.release()
+
+    decoder_thread = threading.Thread(target=decode_worker, daemon=True)
+    decoder_thread.start()
 
     bmi = BITMAPINFOHEADER()
     bmi.biSize = ctypes.sizeof(BITMAPINFOHEADER)
@@ -377,6 +425,14 @@ def run_wallpaper():
     bmi.biHeight = -new_h  # Top-down DIB
     bmi.biPlanes = 1
     bmi.biBitCount = 32
+
+    # Enable 1 ms Windows timer precision for jitter-free 60 FPS pacing
+    timer_set = False
+    try:
+        ctypes.windll.winmm.timeBeginPeriod(1)
+        timer_set = True
+    except Exception:
+        pass
 
     last_parent_check = time.time()
     next_frame_time = time.perf_counter()
@@ -397,8 +453,9 @@ def run_wallpaper():
                     width, height = cur_w, cur_h
                     log_message(f"Resolution change detected: {width}x{height}. Resizing window.")
                     new_w, new_h, x_offset, y_offset = calculate_scale_params(width, height, video_w, video_h)
-                    bmi.biWidth = new_w
-                    bmi.biHeight = -new_h
+                    with target_size_lock:
+                        target_size[0] = new_w
+                        target_size[1] = new_h
                     win32gui.SetWindowPos(
                         hwnd,
                         desktop_target[2] if desktop_target[0] == "progman_layered" else win32con.HWND_TOP,
@@ -429,26 +486,19 @@ def run_wallpaper():
                         win32con.SWP_NOACTIVATE | win32con.SWP_SHOWWINDOW,
                     )
 
-            # 2. Read Frame
-            ret, frame = cap.read()
-            if not ret:
-                cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
-                ret, frame = cap.read()
-                if not ret:
-                    cap.release()
-                    cap = cv2.VideoCapture(video_path)
-                    ret, frame = cap.read()
-                    if not ret:
-                        log_message("ERROR: Failed to read frame even after looping.")
-                        break
+            # 2. Fetch pre-decoded frame
+            try:
+                fw, fh, bgra = frame_queue.get(timeout=0.05)
+            except queue.Empty:
+                if not decoder_thread.is_alive():
+                    break
+                continue
 
-            # 3. Process & Draw
-            if (new_w, new_h) != (video_w, video_h):
-                frame = cv2.resize(frame, (new_w, new_h), interpolation=cv2.INTER_LINEAR)
-            if ROTATE_180:
-                frame = cv2.rotate(frame, cv2.ROTATE_180)
-            bgra = np.ascontiguousarray(cv2.cvtColor(frame, cv2.COLOR_BGR2BGRA))
+            if bmi.biWidth != fw or bmi.biHeight != -fh:
+                bmi.biWidth = fw
+                bmi.biHeight = -fh
 
+            # 3. Blit to desktop child window
             hdc = win32gui.GetDC(hwnd)
             if hdc:
                 try:
@@ -456,12 +506,12 @@ def run_wallpaper():
                         hdc,
                         x_offset,
                         y_offset,
-                        new_w,
-                        new_h,
+                        fw,
+                        fh,
                         0,
                         0,
                         0,
-                        new_h,
+                        fh,
                         ctypes.c_void_p(bgra.ctypes.data),
                         ctypes.byref(bmi),
                         0,
@@ -469,16 +519,24 @@ def run_wallpaper():
                 finally:
                     win32gui.ReleaseDC(hwnd, hdc)
 
-            # 4. Frame pacing
+            # 4. Precise frame pacing (1ms sleep + sub-ms alignment)
             next_frame_time += frame_interval
             now = time.perf_counter()
-            sleep_time = next_frame_time - now
-            if sleep_time > 0:
-                time.sleep(sleep_time)
-            elif sleep_time < -0.5:
-                next_frame_time = now
+            remaining = next_frame_time - now
+            if remaining > 0.002:
+                time.sleep(remaining - 0.0015)
+            while time.perf_counter() < next_frame_time:
+                pass
+            if time.perf_counter() - next_frame_time > 0.1:
+                next_frame_time = time.perf_counter()
     finally:
-        cap.release()
+        stop_event.set()
+        decoder_thread.join(timeout=1.0)
+        if timer_set:
+            try:
+                ctypes.windll.winmm.timeEndPeriod(1)
+            except Exception:
+                pass
         if win32gui.IsWindow(hwnd):
             win32gui.DestroyWindow(hwnd)
         log_message("Live wallpaper terminated clean.")
