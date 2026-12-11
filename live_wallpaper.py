@@ -1,8 +1,9 @@
 import sys
 import os
 import ctypes
+from ctypes import wintypes
 import cv2
-import pygame
+import numpy as np
 import win32gui
 import win32con
 import win32api
@@ -17,6 +18,8 @@ PID_PATH = os.path.join(SCRIPT_DIR, "wallpaper.pid")
 VIDEO_NAME = "wallpaer.mp4"
 FALLBACK_VIDEO_NAME = "HarryPotterScreenSaver.mp4"
 ROTATE_180 = True
+WND_CLASS_NAME = "AntigravityLiveWallpaperWnd"
+
 
 def log_message(message):
     try:
@@ -25,14 +28,50 @@ def log_message(message):
     except Exception:
         pass
 
+
 # Set DPI Awareness to prevent scaling/blurring issues on high-DPI screens
 try:
-    ctypes.windll.shcore.SetProcessDpiAwareness(2) # PROCESS_PER_MONITOR_DPI_AWARE
+    ctypes.windll.shcore.SetProcessDpiAwareness(2)  # PROCESS_PER_MONITOR_DPI_AWARE
 except Exception:
     try:
         ctypes.windll.user32.SetProcessDPIAware()
     except Exception:
         pass
+
+
+class BITMAPINFOHEADER(ctypes.Structure):
+    _fields_ = [
+        ("biSize", wintypes.DWORD),
+        ("biWidth", wintypes.LONG),
+        ("biHeight", wintypes.LONG),
+        ("biPlanes", wintypes.WORD),
+        ("biBitCount", wintypes.WORD),
+        ("biCompression", wintypes.DWORD),
+        ("biSizeImage", wintypes.DWORD),
+        ("biXPelsPerMeter", wintypes.LONG),
+        ("biYPelsPerMeter", wintypes.LONG),
+        ("biClrUsed", wintypes.DWORD),
+        ("biClrImportant", wintypes.DWORD),
+    ]
+
+
+_SetDIBitsToDevice = ctypes.windll.gdi32.SetDIBitsToDevice
+_SetDIBitsToDevice.argtypes = [
+    wintypes.HDC,
+    ctypes.c_int,
+    ctypes.c_int,
+    wintypes.DWORD,
+    wintypes.DWORD,
+    ctypes.c_int,
+    ctypes.c_int,
+    wintypes.UINT,
+    wintypes.UINT,
+    ctypes.c_void_p,
+    ctypes.c_void_p,
+    wintypes.UINT,
+]
+_SetDIBitsToDevice.restype = ctypes.c_int
+
 
 def get_video_path():
     for name in [VIDEO_NAME, FALLBACK_VIDEO_NAME]:
@@ -43,22 +82,26 @@ def get_video_path():
             return os.path.abspath(name)
     return None
 
+
 def is_pid_running(pid):
     try:
         PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
         handle = ctypes.windll.kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
         if handle:
+            exit_code = wintypes.DWORD()
+            ok = ctypes.windll.kernel32.GetExitCodeProcess(handle, ctypes.byref(exit_code))
             ctypes.windll.kernel32.CloseHandle(handle)
-            return True
+            return bool(ok and exit_code.value == 259)  # STILL_ACTIVE
         return False
     except Exception:
         return False
+
 
 def stop_wallpaper():
     log_message("Stop request received.")
     if os.path.exists(PID_PATH):
         try:
-            with open(PID_PATH, 'r') as f:
+            with open(PID_PATH, "r") as f:
                 pid = int(f.read().strip())
             if is_pid_running(pid):
                 PROCESS_TERMINATE = 0x0001
@@ -75,7 +118,7 @@ def stop_wallpaper():
         except Exception as e:
             log_message(f"Error terminating previous process: {e}")
             print(f"Error stopping process: {e}")
-        
+
         try:
             os.remove(PID_PATH)
         except Exception:
@@ -83,13 +126,14 @@ def stop_wallpaper():
     else:
         print("No active PID file found. Live wallpaper is likely stopped.")
 
+
 def find_desktop_target():
     progman = win32gui.FindWindow("Progman", None)
     if not progman:
         log_message("Progman window not found.")
         return None
 
-    # Send message 0x052C to Progman to ensure desktop worker state is initialized
+    # Initialize desktop worker hierarchy
     win32gui.SendMessageTimeout(progman, 0x052C, 0xD, 0x1, win32con.SMTO_NORMAL, 1000)
     win32gui.SendMessageTimeout(progman, 0x052C, 0, 0, win32con.SMTO_NORMAL, 1000)
 
@@ -98,18 +142,16 @@ def find_desktop_target():
 
     def enum_cb(hwnd, extra):
         nonlocal hwnd_icons
-        class_name = win32gui.GetClassName(hwnd)
-        if class_name == "WorkerW":
+        if win32gui.GetClassName(hwnd) == "WorkerW":
             workerw_windows.append(hwnd)
-            shell = win32gui.FindWindowEx(hwnd, 0, "SHELLDLL_DefView", None)
-            if shell:
+            if win32gui.FindWindowEx(hwnd, 0, "SHELLDLL_DefView", None):
                 hwnd_icons = hwnd
         return True
 
     win32gui.EnumWindows(enum_cb, None)
 
     if hwnd_icons:
-        # Classic Windows 10 / early Windows 11: WorkerW sibling directly after hwnd_icons
+        # Classic Windows 10 / early Windows 11: WorkerW sibling directly behind hwnd_icons
         try:
             idx = workerw_windows.index(hwnd_icons)
             if idx + 1 < len(workerw_windows):
@@ -121,8 +163,7 @@ def find_desktop_target():
         if sibling:
             return ("workerw", sibling, None)
 
-    # Windows 11 24H2+ (raised desktop): SHELLDLL_DefView and WorkerW live inside Progman.
-    # Reparent as a WS_EX_LAYERED child of Progman positioned directly behind SHELLDLL_DefView.
+    # Windows 11 24H2+ (raised desktop): create WS_EX_LAYERED child directly on Progman behind SHELLDLL_DefView
     shelldll = win32gui.FindWindowEx(progman, 0, "SHELLDLL_DefView", None)
     if shelldll:
         return ("progman_layered", progman, shelldll)
@@ -133,42 +174,84 @@ def find_desktop_target():
 
     return None
 
-def attach_window_to_desktop(pygame_hwnd, width, height, target):
-    mode, parent_hwnd, after_hwnd = target
 
-    style = win32gui.GetWindowLong(pygame_hwnd, win32con.GWL_STYLE)
-    style = style | win32con.WS_CHILD
-    style = style & ~win32con.WS_POPUP & ~win32con.WS_CAPTION & ~win32con.WS_THICKFRAME
-    win32gui.SetWindowLong(pygame_hwnd, win32con.GWL_STYLE, style)
+def register_window_class():
+    def wnd_proc(hwnd, msg, wparam, lparam):
+        if msg == win32con.WM_ERASEBKGND:
+            return 1
+        if msg == win32con.WM_DESTROY:
+            return 0
+        return win32gui.DefWindowProc(hwnd, msg, wparam, lparam)
+
+    wc = win32gui.WNDCLASS()
+    wc.lpszClassName = WND_CLASS_NAME
+    wc.lpfnWndProc = wnd_proc
+    wc.hInstance = win32api.GetModuleHandle(None)
+    try:
+        return win32gui.RegisterClass(wc)
+    except win32gui.error:
+        return WND_CLASS_NAME
+
+
+def create_desktop_child_window(class_atom, width, height, target):
+    mode, parent_hwnd, after_hwnd = target
+    ex_style = win32con.WS_EX_NOACTIVATE
+    if mode == "progman_layered":
+        ex_style |= win32con.WS_EX_LAYERED
+
+    style = (
+        win32con.WS_CHILD
+        | win32con.WS_VISIBLE
+        | win32con.WS_CLIPSIBLINGS
+        | win32con.WS_CLIPCHILDREN
+    )
+
+    hwnd = win32gui.CreateWindowEx(
+        ex_style,
+        class_atom,
+        "LiveWallpaper",
+        style,
+        0,
+        0,
+        width,
+        height,
+        parent_hwnd,
+        0,
+        win32api.GetModuleHandle(None),
+        None,
+    )
 
     if mode == "progman_layered":
-        exstyle = win32gui.GetWindowLong(pygame_hwnd, win32con.GWL_EXSTYLE)
-        exstyle = exstyle | win32con.WS_EX_LAYERED | win32con.WS_EX_TOOLWINDOW | win32con.WS_EX_NOACTIVATE
-        win32gui.SetWindowLong(pygame_hwnd, win32con.GWL_EXSTYLE, exstyle)
-        win32gui.SetLayeredWindowAttributes(pygame_hwnd, 0, 255, win32con.LWA_ALPHA)
-        win32gui.SetParent(pygame_hwnd, parent_hwnd)
+        ctypes.windll.user32.SetLayeredWindowAttributes(hwnd, 0, 255, win32con.LWA_ALPHA)
         win32gui.SetWindowPos(
-            pygame_hwnd,
+            hwnd,
             after_hwnd,
-            0, 0, width, height,
+            0,
+            0,
+            width,
+            height,
             win32con.SWP_NOACTIVATE | win32con.SWP_SHOWWINDOW,
         )
     else:
-        win32gui.SetParent(pygame_hwnd, parent_hwnd)
         win32gui.SetWindowPos(
-            pygame_hwnd,
+            hwnd,
             win32con.HWND_TOP,
-            0, 0, width, height,
+            0,
+            0,
+            width,
+            height,
             win32con.SWP_NOACTIVATE | win32con.SWP_SHOWWINDOW,
         )
+
+    return hwnd
+
 
 def create_startup_shortcut():
     try:
         startup_dir = os.path.join(
-            os.environ['APPDATA'],
-            r'Microsoft\Windows\Start Menu\Programs\Startup'
+            os.environ["APPDATA"],
+            r"Microsoft\Windows\Start Menu\Programs\Startup",
         )
-        # Remove old wallpaper shortcuts if they exist
         for old_name in ("LuffyLiveWallpaper.lnk", "HarryPotterLiveWallpaper.lnk"):
             old_shortcut_path = os.path.join(startup_dir, old_name)
             if os.path.exists(old_shortcut_path):
@@ -179,7 +262,6 @@ def create_startup_shortcut():
                     pass
 
         shortcut_path = os.path.join(startup_dir, "LiveWallpaper.lnk")
-
         script_path = os.path.join(SCRIPT_DIR, "live_wallpaper.py")
         pythonw_path = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
         if not os.path.exists(pythonw_path):
@@ -199,13 +281,30 @@ def create_startup_shortcut():
         log_message(f"Failed to create startup shortcut: {e}")
         print(f"Failed to create startup shortcut: {e}")
 
+
+def calculate_scale_params(w, h, vw, vh):
+    video_aspect = vw / vh
+    screen_aspect = w / h
+    if video_aspect > screen_aspect:
+        nw = int(h * video_aspect)
+        nh = h
+        x_off = (w - nw) // 2
+        y_off = 0
+    else:
+        nw = w
+        nh = int(w / video_aspect)
+        x_off = 0
+        y_off = (h - nh) // 2
+    return nw, nh, x_off, y_off
+
+
 def run_wallpaper():
     log_message("Starting live wallpaper run routine.")
-    
+
     # 1. Stop any existing wallpaper instance first
     if os.path.exists(PID_PATH):
         try:
-            with open(PID_PATH, 'r') as f:
+            with open(PID_PATH, "r") as f:
                 old_pid = int(f.read().strip())
             if old_pid != os.getpid() and is_pid_running(old_pid):
                 log_message(f"Found active previous instance with PID {old_pid}. Terminating it.")
@@ -217,10 +316,10 @@ def run_wallpaper():
                     time.sleep(0.5)
         except Exception as e:
             log_message(f"Error checking/terminating previous PID: {e}")
-            
+
     # 2. Save current PID
     try:
-        with open(PID_PATH, 'w') as f:
+        with open(PID_PATH, "w") as f:
             f.write(str(os.getpid()))
     except Exception as e:
         log_message(f"Failed to save current PID: {e}")
@@ -240,173 +339,167 @@ def run_wallpaper():
         return
     log_message(f"Desktop target identified: {desktop_target}")
 
-    # 5. Initialize pygame
-    pygame.init()
-    
-    # Allow screensaver to run even when Pygame is rendering a window
+    # Ensure thread execution state does not keep display awake
     try:
-        pygame.display.set_allow_screensaver(True)
-        log_message("Allowed screensaver in Pygame.")
-    except Exception as e:
-        log_message(f"Failed to set allow screensaver: {e}")
-        
-    # Reset thread execution state to prevent keeping the display awake
-    try:
-        ctypes.windll.kernel32.SetThreadExecutionState(0x80000000) # ES_CONTINUOUS
-        log_message("Reset thread execution state to ES_CONTINUOUS.")
-    except Exception as e:
-        log_message(f"Failed to reset thread execution state: {e}")
-    
-    # Get current resolution
+        ctypes.windll.kernel32.SetThreadExecutionState(0x80000000)  # ES_CONTINUOUS
+    except Exception:
+        pass
+
     width = win32api.GetSystemMetrics(win32con.SM_CXSCREEN)
     height = win32api.GetSystemMetrics(win32con.SM_CYSCREEN)
     log_message(f"Desktop resolution detected: {width}x{height}")
 
-    # Create borderless window
-    screen = pygame.display.set_mode((width, height), pygame.NOFRAME)
-    pygame_hwnd = pygame.display.get_wm_info()['window']
-    
-    # Attach Pygame window behind desktop icons
-    attach_window_to_desktop(pygame_hwnd, width, height, desktop_target)
-    
-    # 6. Open Video
+    class_atom = register_window_class()
+    hwnd = create_desktop_child_window(class_atom, width, height, desktop_target)
+    log_message(f"Created desktop child window HWND: {hwnd}")
+
+    # 5. Open Video
     cap = cv2.VideoCapture(video_path)
     if not cap.isOpened():
         log_message("ERROR: Failed to open video file.")
-        pygame.quit()
+        win32gui.DestroyWindow(hwnd)
         return
-        
+
     video_w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
     video_h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
     fps = cap.get(cv2.CAP_PROP_FPS)
     if fps <= 0:
         fps = 30.0
+    frame_interval = 1.0 / fps
     log_message(f"Video dimensions: {video_w}x{video_h}, FPS: {fps}")
-
-    # Aspect ratio calculations for "Fill" (zoom to cover)
-    def calculate_scale_params(w, h, vw, vh):
-        video_aspect = vw / vh
-        screen_aspect = w / h
-        if video_aspect > screen_aspect:
-            nw = int(h * video_aspect)
-            nh = h
-            x_off = (w - nw) // 2
-            y_off = 0
-        else:
-            nw = w
-            nh = int(w / video_aspect)
-            x_off = 0
-            y_off = (h - nh) // 2
-        return nw, nh, x_off, y_off
 
     new_w, new_h, x_offset, y_offset = calculate_scale_params(width, height, video_w, video_h)
     log_message(f"Scaling parameters calculated: scale={new_w}x{new_h}, offset=({x_offset}, {y_offset})")
 
-    clock = pygame.time.Clock()
-    running = True
+    bmi = BITMAPINFOHEADER()
+    bmi.biSize = ctypes.sizeof(BITMAPINFOHEADER)
+    bmi.biWidth = new_w
+    bmi.biHeight = -new_h  # Top-down DIB
+    bmi.biPlanes = 1
+    bmi.biBitCount = 32
+
     last_parent_check = time.time()
-    
-    # Make mouse cursor invisible on the window (just in case)
-    pygame.mouse.set_visible(False)
+    next_frame_time = time.perf_counter()
 
     log_message("Starting main video loop...")
-    while running:
-        # Check window events (must poll to keep Pygame responsive and prevent hanging)
-        for event in pygame.event.get():
-            if event.type == pygame.QUIT:
-                running = False
-                break
-                
-        if not running:
-            break
+    try:
+        while win32gui.IsWindow(hwnd):
+            win32gui.PumpWaitingMessages()
+            current_time = time.time()
 
-        current_time = time.time()
-        
-        # 1. Periodic self-healing checks (every 2 seconds)
-        if current_time - last_parent_check > 2.0:
-            last_parent_check = current_time
-            
-            # Reset thread execution state to prevent keeping the display awake
-            try:
-                ctypes.windll.kernel32.SetThreadExecutionState(0x80000000) # ES_CONTINUOUS
-            except Exception:
-                pass
-            
-            # Check screen resolution change
-            cur_w = win32api.GetSystemMetrics(win32con.SM_CXSCREEN)
-            cur_h = win32api.GetSystemMetrics(win32con.SM_CYSCREEN)
-            if cur_w != width or cur_h != height:
-                width, height = cur_w, cur_h
-                log_message(f"Resolution change detected: {width}x{height}. Re-initializing window.")
-                screen = pygame.display.set_mode((width, height), pygame.NOFRAME)
-                new_w, new_h, x_offset, y_offset = calculate_scale_params(width, height, video_w, video_h)
-                attach_window_to_desktop(pygame_hwnd, width, height, desktop_target)
-            
-            # Check desktop target validity, parent integrity, and Z-order behind icons
-            mode, parent_hwnd, after_hwnd = desktop_target
-            if not win32gui.IsWindow(parent_hwnd) or (after_hwnd and not win32gui.IsWindow(after_hwnd)):
-                log_message("Desktop target was destroyed. Attempting to locate new target...")
-                new_target = find_desktop_target()
-                if new_target:
-                    desktop_target = new_target
-                    attach_window_to_desktop(pygame_hwnd, width, height, desktop_target)
-            elif win32gui.GetParent(pygame_hwnd) != parent_hwnd:
-                log_message("Parent window mismatch detected. Re-attaching to desktop.")
-                attach_window_to_desktop(pygame_hwnd, width, height, desktop_target)
-            elif mode == "progman_layered" and win32gui.GetWindow(after_hwnd, win32con.GW_HWNDNEXT) != pygame_hwnd:
-                win32gui.SetWindowPos(
-                    pygame_hwnd,
-                    after_hwnd,
-                    0, 0, width, height,
-                    win32con.SWP_NOACTIVATE | win32con.SWP_SHOWWINDOW,
-                )
+            # 1. Periodic self-healing checks (every 2 seconds)
+            if current_time - last_parent_check > 2.0:
+                last_parent_check = current_time
 
-        # 2. Read Frame
-        ret, frame = cap.read()
-        if not ret:
-            # Reopen capture to loop video
-            cap.release()
-            cap = cv2.VideoCapture(video_path)
+                cur_w = win32api.GetSystemMetrics(win32con.SM_CXSCREEN)
+                cur_h = win32api.GetSystemMetrics(win32con.SM_CYSCREEN)
+                if cur_w != width or cur_h != height:
+                    width, height = cur_w, cur_h
+                    log_message(f"Resolution change detected: {width}x{height}. Resizing window.")
+                    new_w, new_h, x_offset, y_offset = calculate_scale_params(width, height, video_w, video_h)
+                    bmi.biWidth = new_w
+                    bmi.biHeight = -new_h
+                    win32gui.SetWindowPos(
+                        hwnd,
+                        desktop_target[2] if desktop_target[0] == "progman_layered" else win32con.HWND_TOP,
+                        0,
+                        0,
+                        width,
+                        height,
+                        win32con.SWP_NOACTIVATE | win32con.SWP_SHOWWINDOW,
+                    )
+
+                mode, parent_hwnd, after_hwnd = desktop_target
+                if not win32gui.IsWindow(parent_hwnd) or (after_hwnd and not win32gui.IsWindow(after_hwnd)):
+                    log_message("Desktop target was destroyed. Re-acquiring target...")
+                    new_target = find_desktop_target()
+                    if new_target:
+                        desktop_target = new_target
+                        win32gui.DestroyWindow(hwnd)
+                        hwnd = create_desktop_child_window(class_atom, width, height, desktop_target)
+                        log_message(f"Recreated desktop child window HWND: {hwnd}")
+                elif mode == "progman_layered" and win32gui.GetWindow(after_hwnd, win32con.GW_HWNDNEXT) != hwnd:
+                    win32gui.SetWindowPos(
+                        hwnd,
+                        after_hwnd,
+                        0,
+                        0,
+                        width,
+                        height,
+                        win32con.SWP_NOACTIVATE | win32con.SWP_SHOWWINDOW,
+                    )
+
+            # 2. Read Frame
             ret, frame = cap.read()
             if not ret:
-                log_message("ERROR: Failed to read frame even after looping.")
-                break
+                cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
+                ret, frame = cap.read()
+                if not ret:
+                    cap.release()
+                    cap = cv2.VideoCapture(video_path)
+                    ret, frame = cap.read()
+                    if not ret:
+                        log_message("ERROR: Failed to read frame even after looping.")
+                        break
 
-        # 3. Process & Draw
-        frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-        if (new_w, new_h) != (video_w, video_h):
-            frame = cv2.resize(frame, (new_w, new_h))
-        if ROTATE_180:
-            frame = cv2.rotate(frame, cv2.ROTATE_180)
-        frame_surface = pygame.image.frombuffer(frame.tobytes(), (new_w, new_h), 'RGB')
-        
-        screen.fill((0, 0, 0))
-        screen.blit(frame_surface, (x_offset, y_offset))
-        pygame.display.flip()
-        
-        # Tick to match video frame rate and conserve CPU
-        clock.tick(fps)
+            # 3. Process & Draw
+            if (new_w, new_h) != (video_w, video_h):
+                frame = cv2.resize(frame, (new_w, new_h), interpolation=cv2.INTER_LINEAR)
+            if ROTATE_180:
+                frame = cv2.rotate(frame, cv2.ROTATE_180)
+            bgra = np.ascontiguousarray(cv2.cvtColor(frame, cv2.COLOR_BGR2BGRA))
 
-    cap.release()
-    pygame.quit()
-    log_message("Live wallpaper terminated clean.")
-    try:
-        os.remove(PID_PATH)
-    except Exception:
-        pass
+            hdc = win32gui.GetDC(hwnd)
+            if hdc:
+                try:
+                    _SetDIBitsToDevice(
+                        hdc,
+                        x_offset,
+                        y_offset,
+                        new_w,
+                        new_h,
+                        0,
+                        0,
+                        0,
+                        new_h,
+                        ctypes.c_void_p(bgra.ctypes.data),
+                        ctypes.byref(bmi),
+                        0,
+                    )
+                finally:
+                    win32gui.ReleaseDC(hwnd, hdc)
+
+            # 4. Frame pacing
+            next_frame_time += frame_interval
+            now = time.perf_counter()
+            sleep_time = next_frame_time - now
+            if sleep_time > 0:
+                time.sleep(sleep_time)
+            elif sleep_time < -0.5:
+                next_frame_time = now
+    finally:
+        cap.release()
+        if win32gui.IsWindow(hwnd):
+            win32gui.DestroyWindow(hwnd)
+        log_message("Live wallpaper terminated clean.")
+        try:
+            os.remove(PID_PATH)
+        except Exception:
+            pass
+
 
 def main():
     try:
         log_message(f"Wallpaper script initialized with args: {sys.argv}")
-        action = '/start'
+        action = "/start"
         if len(sys.argv) > 1:
             action = sys.argv[1].lower()
-            
-        if action == '/stop':
+
+        if action == "/stop":
             stop_wallpaper()
-        elif action == '/status':
+        elif action == "/status":
             if os.path.exists(PID_PATH):
-                with open(PID_PATH, 'r') as f:
+                with open(PID_PATH, "r") as f:
                     pid = int(f.read().strip())
                 if is_pid_running(pid):
                     print(f"Live Wallpaper is RUNNING (PID {pid}).")
@@ -414,19 +507,19 @@ def main():
                     print("Live Wallpaper is NOT running (orphaned PID file).")
             else:
                 print("Live Wallpaper is NOT running.")
-        elif action == '/shortcut':
+        elif action == "/shortcut":
             create_startup_shortcut()
-        elif action == '/start' or action == '/run':
-            # Create startup shortcut automatically so it auto-starts when windows opens
+        elif action in ("/start", "/run"):
             create_startup_shortcut()
             run_wallpaper()
         else:
             print(f"Unknown option: {action}")
             print("Usage: python live_wallpaper.py [/start | /stop | /status | /shortcut]")
-            
+
     except Exception as e:
         log_message(f"CRITICAL EXCEPTION in main: {str(e)}\n{traceback.format_exc()}")
         print(f"Critical error: {e}")
 
-if __name__ == '__main__':
+
+if __name__ == "__main__":
     main()
